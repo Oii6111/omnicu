@@ -1,0 +1,15 @@
+/target
+/dist
+*.exe
+*.dll
+*.pdb
+.env*
+*.log
+*.local*
+*.wav
+*.pcm
+*.jpg
+*.png
+.vscode/
+.idea/
+
