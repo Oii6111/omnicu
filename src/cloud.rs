@@ -116,7 +116,6 @@ struct Turn {
     started: Instant,
     stale: bool,
     passive: bool,
-    review: bool,
     transcript: String,
 }
 struct Watch {
@@ -163,6 +162,7 @@ struct Coordinator {
     focus: isize,
     steps: u32,
     repeats: VecDeque<String>,
+    text_only_turns: u8,
     began: Instant,
     last_image: Instant,
     cutoff: Instant,
@@ -185,6 +185,7 @@ impl Coordinator {
         self.live.task_window.store(0, Ordering::Release);
         self.steps = 0;
         self.repeats.clear();
+        self.text_only_turns = 0;
     }
     fn ask_view(&mut self, kind: Next, f: impl FnOnce(u64) -> Request) -> Result<()> {
         self.ticket += 1;
@@ -263,7 +264,6 @@ impl Coordinator {
             started: Instant::now(),
             stale: false,
             passive,
-            review,
             transcript: String::new(),
         });
         let mut h = self.live.hud.lock().unwrap();
@@ -341,6 +341,7 @@ impl Coordinator {
         self.watch = None;
         self.steps = 0;
         self.repeats.clear();
+        self.text_only_turns = 0;
         self.input_stamp = control::stamp()?;
         self.focus = layout::foreground();
         self.began = Instant::now();
@@ -382,15 +383,18 @@ impl Coordinator {
                 "scroll_up" | "scroll_down" | "wait" | "watch"
             )
         {
-            self.wire.result(id, "重复操作已拦截")?;
-            self.reset_auth();
-            self.status("已拦截重复操作");
-            return Ok(());
+            self.steps += 1;
+            self.repeats.clear();
+            self.wire
+                .result(id, "连续重复动作已拦截。任务仍在进行，请结合最新画面选择下一步。")?;
+            self.status("重复操作已拦截 · 继续判断");
+            return self.request(false, false);
         }
         if self.repeats.len() >= 2 {
             self.repeats.pop_front();
         }
         self.repeats.push_back(signature);
+        self.text_only_turns = 0;
         self.live.task_window.store(a.window, Ordering::Release);
         let action = match a.action.as_str() {
             "wait" => "等待更新",
@@ -566,9 +570,16 @@ impl Coordinator {
             "不继续",
             "不操作",
             "拒绝",
+            "好了",
+            "搞定",
+            "处理完",
         ];
-        if t.review && !ended.iter().any(|s| t.transcript.contains(s)) {
-            self.wire.note("刚才只说了话，没有执行动作。若决定继续且目标未完成，直接调用工具；若已停止、完成或不明确，保持停止。")?;
+        let said_end = ended.iter().any(|s| t.transcript.contains(s));
+        if self.active && !said_end && self.text_only_turns < 3 {
+            self.text_only_turns += 1;
+            self.wire.note(
+                "当前语音任务仍在执行中。除非目标已经完成或用户要求停止，请结合最新画面继续下一步；需要操作时调用 desktop。",
+            )?;
             return self.request(false, false);
         }
         self.reset_auth();
@@ -860,6 +871,7 @@ async fn connection(
         focus: 0,
         steps: 0,
         repeats: VecDeque::new(),
+        text_only_turns: 0,
         began: now,
         last_image: now,
         cutoff: now,
