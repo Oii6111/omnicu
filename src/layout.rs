@@ -89,10 +89,12 @@ unsafe extern "system" fn list(hwnd: HWND, param: LPARAM) -> BOOL {
 pub struct Tracker {
     ids: HashMap<(isize, u32), u32>,
     next: u32,
+    pub own: Vec<Area>,
 }
 
 impl Tracker {
     pub fn scan(&mut self, display: Area) -> Vec<Window> {
+        self.own.clear();
         let mut handles = Vec::<isize>::new();
         let pointer = (&mut handles as *mut Vec<isize>) as isize;
         if unsafe { EnumWindows(Some(list), LPARAM(pointer)) }.is_err() {
@@ -125,6 +127,9 @@ impl Tracker {
             free = after;
             if free.len() > 512 {
                 break;
+            }
+            if mine {
+                self.own.extend(visible.iter().copied());
             }
             if (mine && !is_practice)
                 || process == 0

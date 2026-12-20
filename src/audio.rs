@@ -31,18 +31,6 @@ struct Output {
 }
 
 impl Playback {
-    pub fn push(&self, bytes: &[u8]) {
-        let mut out = self.0.lock().unwrap();
-        if out.pcm.len() < 24000 * 30 {
-            out.pcm.extend(
-                bytes
-                    .as_chunks::<2>()
-                    .0
-                    .iter()
-                    .map(|p| i16::from_le_bytes([p[0], p[1]])),
-            );
-        }
-    }
     pub fn clear(&self) {
         self.0.lock().unwrap().pcm.clear()
     }
